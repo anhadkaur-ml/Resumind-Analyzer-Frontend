@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- legacy preview helpers remain during the staged UI migration */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api, clearStoredSession, getApiErrorMessage, isUnauthorized } from "../../lib/api";
 import { NotificationBell } from "./notification-bell";
 import { ResumeBuilderHome } from "./resume-builder";
@@ -73,7 +73,7 @@ export function EmployeeSection({ section, interviewView = "dashboard" }: { sect
       <nav className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-1" aria-label="Employee navigation">{nav.map((item) => <NavItem key={item.label} {...item} active={item.section === section} />)}</nav>
       <div className="mt-auto hidden lg:block"><p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">Account</p><NavItem label="Settings" icon="settings" href="/employee/settings" active={section === "settings"} /><NavItem label="Help center" icon="help" href="/employee/help" active={section === "help"} /><div className="mt-5 border-t border-slate-100 pt-5"><div className="flex items-center gap-3 rounded-xl p-2"><Avatar text={initials.slice(0,1)} /><div className="min-w-0 flex-1"><strong className="block truncate text-xs">{profile?.full_name || "Loading profile..."}</strong><span className="block truncate text-[10px] text-slate-500">{profile?.email || "Employee"}</span></div></div><button type="button" onClick={() => { clearSession(); router.replace("/"); router.refresh(); }} className="mt-2 w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-500 hover:bg-red-50 hover:text-red-700">Log out</button></div></div>
     </aside>
-    <section className="min-w-0 lg:col-start-2"><TopBar initials={initials} section={section} /><div className="w-full px-5 py-4 sm:px-6 lg:px-7">{section === "reports" && <Reports analyses={analyses} loading={analysesLoading} onDeleted={(id) => setAnalyses((items) => items.filter((item) => item.id !== id))} />}{section === "compare-resumes" && <CompareResumes />}{section === "resume-builder" && <ResumeBuilderHome/>}{section === "interview-practice" && <InterviewPracticeHome view={interviewView} />}{section === "copilot" && <Copilot/>}{section === "settings" && <Settings key={profile?.email||"loading"} profile={profile} />}{section === "help" && <Help />}</div></section>
+    <section className="min-w-0 lg:col-start-2"><TopBar initials={initials} section={section} /><div className="w-full px-5 py-4 sm:px-6 lg:px-7">{section === "reports" && <Reports analyses={analyses} loading={analysesLoading} onDeleted={(id) => setAnalyses((items) => items.filter((item) => item.id !== id))} />}{section === "compare-resumes" && <CompareResumes />}{section === "resume-builder" && <ResumeBuilderHome/>}{section === "interview-practice" && <InterviewPracticeHome view={interviewView} />}{section === "copilot" && <PersistentCopilot/>}{section === "settings" && <Settings key={profile?.email||"loading"} profile={profile} />}{section === "help" && <Help />}</div></section>
   </div></main>;
 }
 
@@ -215,6 +215,87 @@ function PreviewRow({label,value}:{label:string;value:string}) { return <div cla
 function Tip({text}:{text:string}) { return <div className="flex gap-2"><span className="mt-0.5 text-emerald-600"><Icon name="check"/></span><p className="text-[10px] leading-4 text-slate-500">{text}</p></div>; }
 function Practice({icon,title,detail}:{icon:IconName;title:string;detail:string}) { return <button className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-blue-200"><span className="grid size-11 place-items-center rounded-xl bg-blue-50 text-blue-700"><Icon name={icon}/></span><span className="flex-1"><strong className="block text-xs">{title}</strong><small className="mt-1 block text-[10px] text-slate-400">{detail}</small></span><Icon name="arrow"/></button>; }
 function Session({title,date,score}:{title:string;date:string;score:string}) { return <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-4"><span className="grid size-8 place-items-center rounded-lg bg-slate-50 text-slate-500"><Icon name="play"/></span><div className="min-w-0 flex-1"><strong className="block truncate text-[10px]">{title}</strong><span className="text-[9px] text-slate-400">{date}</span></div><b className="text-xs text-blue-700">{score}</b></div>; }
+
+type CareerMessageData={id?:number;role:"user"|"assistant";content:string;created_at?:string};
+type CareerConversationData={id:number;title:string;messages:CareerMessageData[];created_at:string;updated_at:string};
+
+function PersistentCopilot(){
+  const greeting:CareerMessageData={role:"assistant",content:"I’m your Career Copilot. What would you like to work on today?"};
+  const [conversations,setConversations]=useState<CareerConversationData[]>([]);
+  const [conversationId,setConversationId]=useState<number|null>(null);
+  const [messages,setMessages]=useState<CareerMessageData[]>([greeting]);
+  const [input,setInput]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [search,setSearch]=useState("");
+  const messagesEndRef=useRef<HTMLDivElement>(null);
+  const filteredConversations=conversations.filter(item=>item.title.toLowerCase().includes(search.trim().toLowerCase()));
+
+  useEffect(()=>{
+    let active=true;
+    api.get<CareerConversationData[]>("/api/resumes/career-copilot/conversations/")
+      .then(({data})=>{if(active)setConversations(data);})
+      .catch(reason=>{if(active)setError(getApiErrorMessage(reason,"Saved conversations could not be loaded."));})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[]);
+
+  useEffect(()=>{messagesEndRef.current?.scrollIntoView({behavior:"smooth",block:"end"});},[messages,busy]);
+
+  function beginConversation(){setConversationId(null);setMessages([greeting]);setInput("");setError("");}
+  function openConversation(conversation:CareerConversationData){setConversationId(conversation.id);setMessages(conversation.messages.length?conversation.messages:[greeting]);setError("");}
+
+  async function renameConversation(conversation:CareerConversationData){
+    const title=window.prompt("Rename this conversation",conversation.title)?.trim();
+    if(!title||title===conversation.title)return;
+    setError("");
+    try{
+      const {data}=await api.patch<CareerConversationData>(`/api/resumes/career-copilot/conversations/${conversation.id}/`,{title});
+      setConversations(current=>current.map(item=>item.id===data.id?data:item));
+    }catch(reason){setError(getApiErrorMessage(reason,"The conversation could not be renamed."));}
+  }
+
+  async function deleteConversation(conversation:CareerConversationData){
+    if(!window.confirm(`Delete “${conversation.title}” and all of its messages?`))return;
+    setError("");
+    try{
+      await api.delete(`/api/resumes/career-copilot/conversations/${conversation.id}/`);
+      setConversations(current=>current.filter(item=>item.id!==conversation.id));
+      if(conversationId===conversation.id)beginConversation();
+    }catch(reason){setError(getApiErrorMessage(reason,"The conversation could not be deleted."));}
+  }
+
+  async function send(event:FormEvent){
+    event.preventDefault();
+    const question=input.trim();
+    if(!question||busy)return;
+    setMessages(current=>[...current,{role:"user",content:question}]);
+    setInput("");setBusy(true);setError("");
+    try{
+      const {data}=await api.post<{answer:string;conversation:CareerConversationData}>("/api/resumes/career-copilot/",{question,...(conversationId?{conversation_id:conversationId}:{})});
+      setConversationId(data.conversation.id);
+      setMessages(data.conversation.messages);
+      setConversations(current=>[data.conversation,...current.filter(item=>item.id!==data.conversation.id)]);
+    }catch(reason){setError(getApiErrorMessage(reason,"Career Copilot is temporarily unavailable. Your typed question has not been saved; please retry."));}
+    finally{setBusy(false);}
+  }
+
+  return <div className="grid min-h-[620px] gap-5 xl:grid-cols-[280px_1fr]">
+    <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <button type="button" onClick={beginConversation} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 text-xs font-bold text-white"><Icon name="plus"/> New conversation</button>
+      <p className="mb-2 mt-6 text-[9px] font-bold uppercase tracking-wider text-slate-400">Recent conversations</p>
+      <label className="relative mb-3 block"><span className="sr-only">Search conversations</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search conversations…" className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-[10px] outline-none focus:border-blue-400"/></label>
+      {loading?<p className="p-3 text-[10px] text-slate-400">Loading history…</p>:conversations.length===0?<p className="p-3 text-[10px] leading-4 text-slate-400">Your saved Career Copilot chats will appear here.</p>:filteredConversations.length===0?<p className="p-3 text-[10px] text-slate-400">No conversations match your search.</p>:filteredConversations.map(item=><div key={item.id} className={`mb-1 flex items-center rounded-lg ${conversationId===item.id?"bg-blue-50 text-blue-700":"text-slate-600 hover:bg-slate-50"}`}><button type="button" onClick={()=>openConversation(item)} className="min-w-0 flex-1 p-3 text-left"><span className="flex items-center gap-2 text-[10px] font-semibold"><Icon name="message"/><span className="truncate">{item.title}</span></span><span className="ml-6 mt-1 block text-[8px] font-normal text-slate-400">{new Date(item.updated_at).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</span></button><button type="button" aria-label={`Rename ${item.title}`} title="Rename" onClick={()=>void renameConversation(item)} className="p-2 text-[10px] text-slate-400 hover:text-blue-700">✎</button><button type="button" aria-label={`Delete ${item.title}`} title="Delete" onClick={()=>void deleteConversation(item)} className="mr-1 p-2 text-[10px] text-slate-400 hover:text-red-600">×</button></div>)}
+    </aside>
+    <section className="flex min-h-[620px] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex items-center gap-3 border-b border-slate-100 p-5"><span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white"><Icon name="spark"/></span><div><strong className="block text-sm">Resumind Career Copilot</strong><span className="text-[9px] text-emerald-600">{busy?"Thinking…":conversationId?"Conversation saved":"Ready to help"}</span></div></div>
+      <div className="flex-1 space-y-4 overflow-auto p-6">{messages.map((message,index)=><div key={message.id??`${message.role}-${index}`} className={`flex ${message.role==="user"?"justify-end":"justify-start"}`}><div className={`max-w-xl whitespace-pre-wrap rounded-2xl px-4 py-3 text-xs leading-5 ${message.role==="user"?"rounded-br-sm bg-blue-700 text-white":"rounded-bl-sm bg-slate-100 text-slate-700"}`}>{message.content}</div></div>)}{busy&&<p className="text-xs text-slate-400">Career Copilot is preparing a response…</p>}{error&&<p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}<div ref={messagesEndRef}/></div>
+      <div className="grid grid-cols-1 gap-2 px-6 pb-3 sm:grid-cols-3">{["Plan my next career move","Improve my portfolio story","Prepare for salary negotiation"].map(item=><button key={item} type="button" onClick={()=>setInput(item)} className="rounded-lg border border-slate-200 px-3 py-2 text-[9px] font-semibold text-slate-600 hover:border-blue-200">{item}</button>)}</div>
+      <form onSubmit={send} className="flex gap-2 border-t border-slate-100 p-4"><input value={input} onChange={event=>setInput(event.target.value)} placeholder="Ask your Career Copilot..." className="h-11 flex-1 rounded-xl bg-slate-50 px-4 text-xs outline-none ring-blue-100 focus:ring-2"/><button disabled={busy||!input.trim()} aria-label="Send message" className="grid size-11 place-items-center rounded-xl bg-blue-700 text-white disabled:bg-slate-300"><Icon name="send"/></button></form>
+    </section>
+  </div>;
+}
 
 function Copilot() { const [messages,setMessages]=useState<{role:"user"|"assistant";content:string}[]>([{role:"assistant",content:"I’m your Career Copilot. What would you like to work on today?"}]); const [input,setInput]=useState(""); const [busy,setBusy]=useState(false); const [error,setError]=useState(""); async function send(e:FormEvent){e.preventDefault();const question=input.trim();if(!question||busy)return;const history=messages.slice(1).slice(-8);setMessages(current=>[...current,{role:"user",content:question}]);setInput("");setBusy(true);setError("");try{const {data}=await api.post<{answer:string}>("/api/resumes/career-copilot/",{question,history});setMessages(current=>[...current,{role:"assistant",content:data.answer}]);}catch(reason){setError(getApiErrorMessage(reason,"Career Copilot is temporarily unavailable. Please try again."));}finally{setBusy(false);}} function reset(){setMessages([{role:"assistant",content:"I’m your Career Copilot. What would you like to work on today?"}]);setError("");setInput("");} return <div className="grid min-h-[620px] gap-5 xl:grid-cols-[280px_1fr]"><aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><button type="button" onClick={reset} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 text-xs font-bold text-white"><Icon name="plus"/> New conversation</button><p className="mb-2 mt-6 text-[9px] font-bold uppercase tracking-wider text-slate-400">Try asking</p>{["Plan my next career move","Improve my portfolio story","Prepare for salary negotiation"].map(item=><button key={item} onClick={()=>setInput(item)} className="mb-1 flex w-full items-center gap-2 rounded-lg p-3 text-left text-[10px] text-slate-600 hover:bg-slate-50"><Icon name="message"/>{item}</button>)}</aside><section className="flex min-h-[620px] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center gap-3 border-b border-slate-100 p-5"><span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white"><Icon name="spark"/></span><div><strong className="block text-sm">Resumind Career Copilot</strong><span className="text-[9px] text-emerald-600">{busy?"Thinking…":"Ready to help"}</span></div></div><div className="flex-1 space-y-4 overflow-auto p-6">{messages.map((message,i)=><div key={i} className={`flex ${message.role==="user"?"justify-end":"justify-start"}`}><div className={`max-w-xl whitespace-pre-wrap rounded-2xl px-4 py-3 text-xs leading-5 ${message.role==="user"?"rounded-br-sm bg-blue-700 text-white":"rounded-bl-sm bg-slate-100 text-slate-700"}`}>{message.content}</div></div>)}{busy&&<p className="text-xs text-slate-400">Career Copilot is preparing a response…</p>}{error&&<p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}</div><form onSubmit={send} className="flex gap-2 border-t border-slate-100 p-4"><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Ask your Career Copilot..." className="h-11 flex-1 rounded-xl bg-slate-50 px-4 text-xs outline-none ring-blue-100 focus:ring-2"/><button disabled={busy||!input.trim()} aria-label="Send message" className="grid size-11 place-items-center rounded-xl bg-blue-700 text-white disabled:bg-slate-300"><Icon name="send"/></button></form></section></div>; }
 

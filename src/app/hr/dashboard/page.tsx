@@ -1,5 +1,5 @@
-import { SimpleDashboard } from "../../components/simple-dashboard";
+import { HrDashboard } from "../../components/hr-dashboard";
 
-export default function HrDashboard() {
-  return <SimpleDashboard role="hr" />;
+export default function HrDashboardPage() {
+  return <HrDashboard />;
 }

@@ -13,6 +13,8 @@ type ResumeData = {
   id: number | null;
   title: string;
   targetRole: string;
+  targetCompany: string;
+  jobDescription: string;
   template: string;
   status: BuilderStatus;
   completion: number;
@@ -35,7 +37,7 @@ type ResumeData = {
 };
 
 type BuilderApiData = {
-  id:number; title:string; target_role:string; template:string; status:BuilderStatus;
+  id:number; title:string; target_role:string; target_company:string; job_description:string; template:string; status:BuilderStatus;
   completion:number; updated_at:string; full_name:string; email:string; phone:string;
   location:string; summary:string; job_title:string; company:string; period:string;
   experience:string; education:string; education_entries:{education_type:string;degree:string;field:string;institution:string;start_year:string;end_year:string}[];
@@ -44,11 +46,11 @@ type BuilderApiData = {
 
 // Keep API field conversion in one place so the UI can use natural camelCase names.
 function fromApi(item:BuilderApiData):ResumeData {
-  return {id:item.id,title:item.title,targetRole:item.target_role,template:item.template,status:item.status,completion:item.completion,updatedAt:item.updated_at,fullName:item.full_name,email:item.email,phone:item.phone,location:item.location,summary:item.summary,jobTitle:item.job_title,company:item.company,period:item.period,experience:item.experience,education:item.education,educationEntries:(item.education_entries||[]).map((entry)=>({educationType:entry.education_type||"Bachelor's Degree",degree:entry.degree,field:entry.field,institution:entry.institution,startYear:entry.start_year,endYear:entry.end_year})),skills:item.skills,skillItems:item.skill_items||[],projects:item.projects,projectEntries:item.project_entries||[]};
+  return {id:item.id,title:item.title,targetRole:item.target_role,targetCompany:item.target_company||"",jobDescription:item.job_description||"",template:item.template,status:item.status,completion:item.completion,updatedAt:item.updated_at,fullName:item.full_name,email:item.email,phone:item.phone,location:item.location,summary:item.summary,jobTitle:item.job_title,company:item.company,period:item.period,experience:item.experience,education:item.education,educationEntries:(item.education_entries||[]).map((entry)=>({educationType:entry.education_type||"Bachelor's Degree",degree:entry.degree,field:entry.field,institution:entry.institution,startYear:entry.start_year,endYear:entry.end_year})),skills:item.skills,skillItems:item.skill_items||[],projects:item.projects,projectEntries:item.project_entries||[]};
 }
 
 function toApi(item:ResumeData,status:BuilderStatus) {
-  return {title:item.title,target_role:item.targetRole,template:item.template,status,full_name:item.fullName,email:item.email,phone:item.phone,location:item.location,summary:item.summary,job_title:item.jobTitle,company:item.company,period:item.period,experience:item.experience,education:item.education,education_entries:item.educationEntries.map((entry)=>({education_type:entry.educationType,degree:entry.degree,field:entry.field,institution:entry.institution,start_year:entry.startYear,end_year:entry.endYear})),skills:item.skills,skill_items:item.skillItems,projects:item.projects,project_entries:item.projectEntries};
+  return {title:item.title,target_role:item.targetRole,target_company:item.targetCompany,job_description:item.jobDescription,template:item.template,status,full_name:item.fullName,email:item.email,phone:item.phone,location:item.location,summary:item.summary,job_title:item.jobTitle,company:item.company,period:item.period,experience:item.experience,education:item.education,education_entries:item.educationEntries.map((entry)=>({education_type:entry.educationType,degree:entry.degree,field:entry.field,institution:entry.institution,start_year:entry.startYear,end_year:entry.endYear})),skills:item.skills,skill_items:item.skillItems,projects:item.projects,project_entries:item.projectEntries};
 }
 
 export function ResumeBuilderHome() {
@@ -59,7 +61,7 @@ export function ResumeBuilderHome() {
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   useEffect(()=>{let active=true;api.get<BuilderApiData[]>("/api/resumes/builder/").then(({data})=>{if(active)setResumes(data.map(fromApi));}).catch((reason)=>{if(active)setError(getApiErrorMessage(reason,"Builder resumes could not be loaded."));}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[]);
-  const filtered=useMemo(()=>resumes.filter((item)=>(status==="All"||item.status===status)&&(template==="All Templates"||item.template===template)&&`${item.title} ${item.targetRole}`.toLowerCase().includes(query.toLowerCase())),[resumes,query,status,template]);
+  const filtered=useMemo(()=>resumes.filter((item)=>(status==="All"||item.status===status)&&(template==="All Templates"||item.template===template)&&`${item.title} ${item.targetRole} ${item.targetCompany}`.toLowerCase().includes(query.toLowerCase())),[resumes,query,status,template]);
   const drafts=resumes.filter((item)=>item.status==="Draft").length;
   const completed=resumes.filter((item)=>item.status==="Completed").length;
   async function duplicate(item:ResumeData){setError("");try{const payload={...toApi(item,"Draft"),title:`${item.title} Copy`};const {data}=await api.post<BuilderApiData>("/api/resumes/builder/",payload);setResumes((current)=>[fromApi(data),...current]);}catch(reason){setError(getApiErrorMessage(reason,"The resume could not be duplicated."));}}
@@ -74,8 +76,8 @@ export function ResumeBuilderHome() {
 
 function ResumeRow({item,onDuplicate,onDelete}:{item:ResumeData;onDuplicate:()=>void;onDelete:()=>void}){const [menu,setMenu]=useState(false);return <tr className="hover:bg-slate-50"><td className="px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-blue-50 text-blue-700">▤</span><strong className="max-w-52 text-[11px]">{item.title}</strong></div></td><td className="px-5 py-4 text-[10px] text-slate-600">{item.targetRole}</td><td className="px-5 py-4"><span className="rounded-md bg-slate-100 px-2 py-1 text-[9px] text-slate-600">{item.template}</span></td><td className="px-5 py-4 text-[10px] text-slate-500">{new Date(item.updatedAt).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td className="px-5 py-4"><div className="flex items-center gap-2"><b className="text-[10px]">{item.completion}%</b><span className="h-1.5 w-20 rounded-full bg-slate-100"><i className={`block h-full rounded-full ${item.completion===100?"bg-emerald-500":"bg-blue-600"}`} style={{width:`${item.completion}%`}}/></span></div></td><td className="px-5 py-4"><span className={`rounded-md px-2 py-1 text-[9px] font-bold ${item.status==="Completed"?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700"}`}>{item.status}</span></td><td className="px-5 py-4"><div className="relative flex justify-end gap-2"><Link href={`/employee/resume-builder/${item.id}/edit`} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[9px] font-bold text-blue-700">Edit</Link><button onClick={()=>setMenu((value)=>!value)} className="grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">•••</button>{menu&&<div className="absolute right-0 top-10 z-20 w-36 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"><Link href={`/employee/resume-builder/${item.id}/edit?preview=1`} className="block rounded-lg px-3 py-2 text-[10px] hover:bg-slate-50">Preview</Link><button onClick={onDuplicate} className="block w-full rounded-lg px-3 py-2 text-left text-[10px] hover:bg-slate-50">Duplicate</button><Link href={`/employee/resume-builder/${item.id}/edit?print=1`} target="_blank" className="block rounded-lg px-3 py-2 text-[10px] hover:bg-slate-50">Download PDF</Link><button onClick={onDelete} className="block w-full rounded-lg px-3 py-2 text-left text-[10px] text-red-600 hover:bg-red-50">Delete</button></div>}</div></td></tr>}
 
-const blankResume:ResumeData={id:null,title:"Untitled Resume",targetRole:"",template:"Modern ATS",status:"Draft",completion:0,updatedAt:"",fullName:"",email:"",phone:"",location:"",summary:"",jobTitle:"",company:"",period:"",experience:"",education:"",educationEntries:[],skills:"",skillItems:[],projects:"",projectEntries:[]};
-const steps=["Personal","Summary","Experience","Education","Skills","Projects"] as const;
+const blankResume:ResumeData={id:null,title:"Untitled Resume",targetRole:"",targetCompany:"",jobDescription:"",template:"Modern ATS",status:"Draft",completion:0,updatedAt:"",fullName:"",email:"",phone:"",location:"",summary:"",jobTitle:"",company:"",period:"",experience:"",education:"",educationEntries:[],skills:"",skillItems:[],projects:"",projectEntries:[]};
+const steps=["Personal","Target Job","Summary","Experience","Education","Skills","Projects"] as const;
 type Step=typeof steps[number];
 
 export function ResumeBuilderEditor({resumeId}:{resumeId?:string}){
@@ -96,10 +98,45 @@ export function ResumeBuilderEditor({resumeId}:{resumeId?:string}){
   </main>;
 }
 
-function stepTitle(step:Step){return ({Personal:"Personal Information",Summary:"Professional Summary",Experience:"Work Experience (Optional)",Education:"Education",Skills:"Skills",Projects:"Projects"})[step]}
+function stepTitle(step:Step){return ({Personal:"Personal Information","Target Job":"Target Job and Company",Summary:"Professional Summary",Experience:"Work Experience (Optional)",Education:"Education",Skills:"Skills",Projects:"Projects"})[step]}
 function Input({label,value,onChange,wide=false}:{label:string;value:string;onChange:(value:string)=>void;wide?:boolean}){return <label className={wide?"sm:col-span-2":""}><span className="text-[10px] font-bold text-slate-700">{label}</span><input value={value} onChange={(event)=>onChange(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-50"/></label>}
 function Area({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){return <label className="sm:col-span-2"><span className="text-[10px] font-bold text-slate-700">{label}</span><textarea value={value} onChange={(event)=>onChange(event.target.value)} className="mt-1.5 h-40 w-full resize-none rounded-lg border border-slate-200 p-3 text-xs leading-5 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-50"/></label>}
-function stepFields(step:Step,data:ResumeData,update:<K extends keyof ResumeData>(key:K,value:ResumeData[K])=>void){if(step==="Personal")return <><Input label="Resume title" value={data.title} onChange={(value)=>update("title",value)} wide/><Input label="Full name *" value={data.fullName} onChange={(value)=>update("fullName",value)}/><Input label="Target role *" value={data.targetRole} onChange={(value)=>update("targetRole",value)}/><Input label="Email *" value={data.email} onChange={(value)=>update("email",value)}/><Input label="Phone" value={data.phone} onChange={(value)=>update("phone",value)}/><Input label="Location" value={data.location} onChange={(value)=>update("location",value)} wide/></>;if(step==="Summary")return <SummaryFields data={data} onChange={(value)=>update("summary",value)}/>;if(step==="Experience")return <><p className="sm:col-span-2 text-[10px] text-slate-500">You can skip this section if you do not have work experience yet.</p><Input label="Job title (optional)" value={data.jobTitle} onChange={(value)=>update("jobTitle",value)}/><Input label="Company (optional)" value={data.company} onChange={(value)=>update("company",value)}/><Input label="Date period (optional)" value={data.period} onChange={(value)=>update("period",value)} wide/><Area label="Responsibilities and measurable results (optional)" value={data.experience} onChange={(value)=>update("experience",value)}/></>;if(step==="Education")return <EducationFields entries={data.educationEntries} onChange={(entries)=>update("educationEntries",entries)}/>;if(step==="Skills")return <SkillsFields skills={data.skillItems} onChange={(skills)=>update("skillItems",skills)}/>;return <ProjectsFields projects={data.projectEntries} onChange={(projects)=>update("projectEntries",projects)}/>}
+function stepFields(step:Step,data:ResumeData,update:<K extends keyof ResumeData>(key:K,value:ResumeData[K])=>void){if(step==="Personal")return <><Input label="Resume title" value={data.title} onChange={(value)=>update("title",value)} wide/><Input label="Full name *" value={data.fullName} onChange={(value)=>update("fullName",value)}/><Input label="Email *" value={data.email} onChange={(value)=>update("email",value)}/><Input label="Phone" value={data.phone} onChange={(value)=>update("phone",value)}/><Input label="Location" value={data.location} onChange={(value)=>update("location",value)} wide/></>;if(step==="Target Job")return <TargetJobFields data={data} update={update}/>;if(step==="Summary")return <SummaryFields data={data} onChange={(value)=>update("summary",value)}/>;if(step==="Experience")return <><p className="sm:col-span-2 text-[10px] text-slate-500">You can skip this section if you do not have work experience yet.</p><Input label="Job title (optional)" value={data.jobTitle} onChange={(value)=>update("jobTitle",value)}/><Input label="Company (optional)" value={data.company} onChange={(value)=>update("company",value)}/><Input label="Date period (optional)" value={data.period} onChange={(value)=>update("period",value)} wide/><Area label="Responsibilities and measurable results (optional)" value={data.experience} onChange={(value)=>update("experience",value)}/></>;if(step==="Education")return <EducationFields entries={data.educationEntries} onChange={(entries)=>update("educationEntries",entries)}/>;if(step==="Skills")return <SkillsFields skills={data.skillItems} onChange={(skills)=>update("skillItems",skills)}/>;return <ProjectsFields projects={data.projectEntries} onChange={(projects)=>update("projectEntries",projects)}/>}
+
+function TargetJobFields({data,update}:{data:ResumeData;update:<K extends keyof ResumeData>(key:K,value:ResumeData[K])=>void}){
+  const [generating,setGenerating]=useState(false);
+  const [tailoring,setTailoring]=useState(false);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+  const projectContext=data.projectEntries.length?data.projectEntries.map((item)=>`${item.name}: ${item.description} (${item.technologies})`).join("\n"):data.projects;
+  const skills=data.skillItems.length?data.skillItems:data.skills.split(",").map((item)=>item.trim()).filter(Boolean);
+
+  async function generateDescription(){
+    if(!data.targetRole.trim()){setError("Enter a target role first.");return;}
+    setGenerating(true);setError("");setMessage("");
+    try{
+      const {data:result}=await api.post<{job_description:string}>("/api/resumes/builder/generate-job-description/",{target_role:data.targetRole,target_company:data.targetCompany});
+      update("jobDescription",result.job_description);
+      setMessage("A draft job description was generated. Review and edit it before tailoring.");
+    }catch(reason){setError(getApiErrorMessage(reason,"The job description could not be generated."));}
+    finally{setGenerating(false);}
+  }
+
+  async function tailorResume(){
+    if(!data.targetRole.trim()||!data.jobDescription.trim()){setError("Add a target role and job description before tailoring.");return;}
+    setTailoring(true);setError("");setMessage("");
+    try{
+      const {data:result}=await api.post<{summary:string;skills:string[];experience:string}>("/api/resumes/builder/tailor-content/",{target_role:data.targetRole,target_company:data.targetCompany,job_description:data.jobDescription,summary:data.summary,skills,experience:data.experience,projects:projectContext});
+      update("summary",result.summary);
+      if(result.skills.length)update("skillItems",result.skills);
+      if(result.experience)update("experience",result.experience);
+      setMessage("The summary, relevant existing skills, and supplied experience were tailored. Please review every suggestion.");
+    }catch(reason){setError(getApiErrorMessage(reason,"The resume could not be tailored. Your current content was kept."));}
+    finally{setTailoring(false);}
+  }
+
+  return <div className="space-y-4 sm:col-span-2"><div className="grid gap-4 sm:grid-cols-2"><Input label="Target role *" value={data.targetRole} onChange={(value)=>update("targetRole",value)}/><Input label="Target company (optional)" value={data.targetCompany} onChange={(value)=>update("targetCompany",value)}/></div><label className="block"><span className="text-[10px] font-bold text-slate-700">Job description</span><textarea value={data.jobDescription} onChange={(event)=>update("jobDescription",event.target.value)} placeholder="Paste the vacancy description here, or generate a draft from the role and company." className="mt-1.5 h-56 w-full resize-none rounded-lg border border-slate-200 p-3 text-xs leading-5 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-50"/></label><div className="flex flex-wrap gap-2"><button type="button" onClick={generateDescription} disabled={generating||tailoring} className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-[10px] font-bold text-violet-700 disabled:opacity-50">{generating?"Generating…":"✦ Generate job description"}</button><button type="button" onClick={tailorResume} disabled={generating||tailoring} className="rounded-lg bg-blue-700 px-4 py-2.5 text-[10px] font-bold text-white disabled:opacity-50">{tailoring?"Tailoring…":"Tailor resume to this job"}</button></div>{error&&<p className="rounded-lg bg-red-50 px-3 py-2 text-[10px] text-red-700">{error}</p>}{message&&<p className="rounded-lg bg-emerald-50 px-3 py-2 text-[10px] text-emerald-700">{message}</p>}<p className="text-[9px] leading-4 text-slate-500">AI suggestions use only the resume facts you supplied. Review the draft before saving; company-specific claims are not assumed.</p></div>;
+}
 
 function SummaryFields({data,onChange}:{data:ResumeData;onChange:(value:string)=>void}){
   const [generating,setGenerating]=useState(false);
@@ -141,7 +178,7 @@ function ResumePreview({data}:{data:ResumeData}){
   // checklist while the user moves through the builder steps.
   // The resume-print-area class lets print CSS exclude the surrounding builder UI.
   return <article className="resume-print-area mx-auto min-h-[900px] max-w-[700px] bg-white px-10 py-12 shadow-lg sm:px-14">
-    <header className="border-b-2 border-slate-900 pb-6 text-center"><h1 className="font-serif text-3xl font-bold uppercase tracking-wide">{data.fullName||"Your Name"}</h1><p className="mt-2 text-sm font-semibold text-blue-700">{data.targetRole||"Target Role"}</p></header>
+    <header className="border-b-2 border-slate-900 pb-6 text-center"><h1 className="font-serif text-3xl font-bold uppercase tracking-wide">{data.fullName||"Your Name"}</h1><p className="mt-2 text-sm font-semibold text-blue-700">{data.targetRole||"Target Role"}</p>{data.targetCompany&&<p className="mt-1 text-[10px] text-slate-500">Tailored for {data.targetCompany}</p>}</header>
     <PreviewSection title="Personal Details"><p>{contact||"Add your email, phone number, and location."}</p></PreviewSection>
     <PreviewSection title="Professional Summary"><p>{data.summary||"Add a focused professional summary highlighting your background, skills, and strongest value."}</p></PreviewSection>
     <PreviewSection title="Work Experience (Optional)">{data.jobTitle||data.company||data.period||data.experience?<><div className="flex justify-between gap-4"><div><b>{data.company}</b><i className="block">{data.jobTitle}</i></div><span>{data.period}</span></div>{data.experience&&<ul className="mt-2 list-disc space-y-1 pl-5">{data.experience.split("\n").filter(Boolean).map((item)=><li key={item}>{item}</li>)}</ul>}</>:<p>Add work experience if applicable, or leave this optional section empty.</p>}</PreviewSection>
