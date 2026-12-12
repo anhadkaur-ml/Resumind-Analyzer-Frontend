@@ -1,0 +1,39 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { api, clearStoredSession, getApiErrorMessage, isUnauthorized } from "../../lib/api";
+
+type Page = "settings" | "help";
+type Profile = {full_name:string;email:string;role:"employee"|"hr";email_notifications_enabled:boolean;email_resume_analysis:boolean;email_resume_builder:boolean;email_interview_results:boolean};
+type Preferences = Pick<Profile,"email_notifications_enabled"|"email_resume_analysis"|"email_resume_builder"|"email_interview_results">;
+
+const navigation=[
+  ["Overview","/hr/dashboard"],["Employees","/hr/employees"],["Recruitment","/hr/recruitment"],
+  ["Resume Analyses","/hr/resume-analyses"],["Interview Activity","/hr/interviews"],["Reports","/hr/reports"],
+];
+
+export function HRAccountPage({page}:{page:Page}){
+  const router=useRouter();
+  const [profile,setProfile]=useState<Profile|null>(null);
+  const [preferences,setPreferences]=useState<Preferences|null>(null);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+
+  useEffect(()=>{api.get<Profile>("/api/auth/profile/").then(({data})=>{if(data.role!=="hr"){router.replace("/employee/dashboard");return;}setProfile(data);setPreferences(data);}).catch((reason)=>{if(isUnauthorized(reason)){clearStoredSession();router.replace("/");return;}setError(getApiErrorMessage(reason,"Your account could not be loaded."));});},[router]);
+  async function save(){if(!preferences)return;setSaving(true);setError("");setMessage("");try{const {data}=await api.patch<Profile>("/api/auth/profile/",preferences);setProfile(data);setPreferences(data);setMessage("Notification preferences saved.");}catch(reason){setError(getApiErrorMessage(reason,"Preferences could not be saved."));}finally{setSaving(false);}}
+  const initials=(profile?.full_name||"HR").split(" ").map(part=>part[0]).join("").slice(0,2).toUpperCase();
+
+  return <main className="min-h-screen bg-[#f6f8fb] text-slate-950"><div className="grid min-h-screen lg:grid-cols-[260px_1fr]"><aside className="border-r border-slate-200 bg-white p-5 lg:fixed lg:inset-y-0 lg:w-[260px]"><Link href="/hr/dashboard" className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl bg-blue-700 text-lg font-bold text-white">R</span><span><strong>RESUMIND</strong><small className="block text-[10px] text-slate-500">AI Resume Intelligence</small></span></Link><p className="mb-2 mt-7 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">HR Workspace</p><nav className="space-y-1">{navigation.map(([label,href])=><Link key={href} href={href} className="block rounded-xl px-3 py-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">{label}</Link>)}</nav><p className="mb-2 mt-6 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Account</p><Link href="/hr/settings" className={`block rounded-xl px-3 py-3 text-xs font-semibold ${page==="settings"?"bg-blue-50 text-blue-700":"text-slate-600"}`}>Settings</Link><Link href="/hr/help" className={`block rounded-xl px-3 py-3 text-xs font-semibold ${page==="help"?"bg-blue-50 text-blue-700":"text-slate-600"}`}>Help center</Link></aside><section className="min-w-0 lg:col-start-2"><header className="border-b border-slate-200 bg-white px-6 py-5 lg:px-10"><div className="flex items-center justify-between"><div><h1 className="text-2xl font-bold">{page==="settings"?"Settings":"Help Center"}</h1><p className="mt-1 text-xs text-slate-500">{page==="settings"?"Manage HR account and notification preferences.":"Guidance for managing the organization workspace."}</p></div><span className="grid size-10 place-items-center rounded-full border border-violet-200 bg-violet-50 text-xs font-bold text-violet-700">{initials}</span></div></header><div className="mx-auto max-w-5xl p-6 lg:p-10">{error&&<p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">{error}</p>}{page==="settings"?<Settings profile={profile} preferences={preferences} setPreferences={setPreferences} save={save} saving={saving} message={message}/>:<Help/>}</div></section></div></main>;
+}
+
+function Settings({profile,preferences,setPreferences,save,saving,message}:{profile:Profile|null;preferences:Preferences|null;setPreferences:(value:Preferences)=>void;save:()=>void;saving:boolean;message:string}){
+  if(!profile||!preferences)return <div className="h-64 animate-pulse rounded-2xl bg-white"/>;
+  const rows:[keyof Preferences,string,string][]=[["email_notifications_enabled","All email notifications","Master control for automated emails."],["email_resume_analysis","Resume analysis emails","Receive notifications when analysis is completed."],["email_resume_builder","Resume builder emails","Receive notifications for generated resumes."],["email_interview_results","Interview result emails","Receive completed interview feedback by email."]];
+  return <div className="space-y-5"><section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">HR account</p><h2 className="mt-2 text-lg font-bold">{profile.full_name}</h2><p className="mt-1 text-xs text-slate-500">{profile.email}</p><span className="mt-4 inline-flex rounded-full bg-violet-50 px-3 py-1 text-[10px] font-bold text-violet-700">HR workspace administrator</span></section><section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-bold">Email notifications</h2><p className="mt-1 text-xs text-slate-500">Choose which workflow updates should be delivered by email.</p><div className="mt-5 divide-y divide-slate-100">{rows.map(([key,label,detail])=><label key={key} className="flex items-center justify-between gap-5 py-4"><span><strong className="block text-xs">{label}</strong><small className="mt-1 block text-[10px] text-slate-500">{detail}</small></span><input type="checkbox" checked={preferences[key]} onChange={event=>setPreferences({...preferences,[key]:event.target.checked})} className="size-5 accent-blue-700"/></label>)}</div><button onClick={save} disabled={saving} className="mt-5 rounded-xl bg-blue-700 px-5 py-3 text-xs font-bold text-white disabled:opacity-50">{saving?"Saving…":"Save preferences"}</button>{message&&<span className="ml-4 text-xs font-semibold text-emerald-700">{message}</span>}</section></div>;
+}
+
+function Help(){const items=[["How do I onboard employees?","Open Employees and choose Add employee. The new employee receives access to the employee workspace."],["How is candidate matching calculated?","Recruitment matching combines required skills (70%), experience (20%), and job-description keywords (10%)."],["How do I schedule a candidate interview?","Open Recruitment, select an application, then use the Linked interview section to schedule and record the result."],["How do I export recruitment data?","Use Export CSV on the Jobs, Candidates, or Pipeline tab."],["What data can HR review?","HR can review organization-wide resume analyses, interview activity, employee participation, candidates, and recruitment progress."]];return <div className="grid gap-4 md:grid-cols-2">{items.map(([title,detail])=><article key={title} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-sm font-bold">{title}</h2><p className="mt-3 text-xs leading-5 text-slate-600">{detail}</p></article>)}<article className="rounded-2xl bg-slate-950 p-6 text-white md:col-span-2"><h2 className="text-base font-bold">Need technical support?</h2><p className="mt-2 text-xs leading-5 text-slate-300">Include the page name, action performed, and displayed error when reporting an issue. Never include passwords, access tokens, or private candidate documents.</p></article></div>}
